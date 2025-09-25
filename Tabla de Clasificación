@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clasificación de Videojuego</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        
+        body {
+            font-family: 'Press Start 2P', cursive;
+            background-color: #f0f0f0;
+            color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            width: 95%;
+            max-width: 800px;
+            background: #ffffff;
+            border-radius: 15px;
+            padding: 30px;
+            text-align: center;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.2);
+            position: relative;
+        }
+        h1 {
+            font-size: clamp(1.5rem, 5vw, 2.5rem);
+            margin-bottom: 10px;
+            color: #333;
+        }
+        h3 {
+            font-size: clamp(1rem, 3vw, 1.5rem);
+            margin-bottom: 20px;
+            color: #555;
+        }
+        .table-container {
+            width: 100%;
+            overflow-x: auto;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: clamp(0.7rem, 2vw, 1rem);
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 12px 8px;
+            background-color: #f9f9f9;
+            color: #333;
+            white-space: nowrap;
+        }
+        th {
+            background-color: #e0e0e0;
+            color: #111;
+        }
+        .loading-text {
+            font-size: 1.2rem;
+            color: #999;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .instructions {
+            margin-top: 20px;
+            text-align: left;
+            font-size: clamp(0.6rem, 2vw, 0.8rem);
+            line-height: 1.5;
+            color: #777;
+        }
+        .ai-button {
+            background-color: #007bff;
+            color: white;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            white-space: nowrap;
+        }
+        .ai-button:hover {
+            background-color: #0056b3;
+        }
+        .player-input, .points-input {
+            width: 100%;
+            background-color: #fff;
+            border: 1px solid #ccc;
+            padding: 5px;
+            color: #333;
+            font-family: 'Press Start 2P', cursive;
+            border-radius: 5px;
+            outline: none;
+            text-align: center;
+        }
+        .read-only-tag {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(255, 0, 0, 0.6);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 0.7rem;
+            z-index: 10;
+        }
+        .color-picker-container {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            display: flex;
+            align-items: center;
+        }
+        #background-color-picker {
+            cursor: pointer;
+            width: 30px;
+            height: 30px;
+            border: none;
+            padding: 0;
+            background-color: transparent;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="read-only-indicator" class="read-only-tag hidden">MODO DE VISUALIZACIÓN</div>
+
+    <div class="color-picker-container">
+        <label for="background-color-picker" class="mr-2 text-sm text-gray-600">Fondo:</label>
+        <input type="color" id="background-color-picker" value="#ffffff">
+    </div>
+
+    <h1>Clasificación Sencilla</h1>
+    <h3>Misión: El Desafío de los Héroes</h3>
+
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Puesto</th>
+                    <th>Nombre y Apellido</th>
+                    <th>Puntos</th>
+                    <th>MVP</th>
+                </tr>
+            </thead>
+            <tbody id="leaderboard-body">
+                <!-- La tabla se llenará dinámicamente -->
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, doc, setDoc, onSnapshot, query, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+    import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    setLogLevel('debug');
+    
+    // PEGA AQUÍ TU OBJETO FIREBASECONFIG
+    const firebaseConfig = {
+      // Tu configuración de Firebase
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const auth = getAuth(app);
+
+    signInAnonymously(auth)
+      .then(() => {
+        console.log("Authenticated anonymously.");
+        setupRealtimeListener();
+        setupColorPicker();
+      })
+      .catch((error) => {
+        console.error("Authentication failed:", error);
+      });
+
+    const container = document.querySelector('.container');
+    const readOnlyIndicator = document.getElementById('read-only-indicator');
+    const isReadOnlyMode = (new URLSearchParams(window.location.search)).get('modo') === 'alumno';
+
+    if (isReadOnlyMode) {
+        readOnlyIndicator.classList.remove('hidden');
+    }
+
+    // Color Picker functionality
+    const colorPicker = document.getElementById('background-color-picker');
+    const colorDocRef = doc(db, 'settings', 'colors');
+
+    async function setupColorPicker() {
+        // Load initial color from Firestore
+        const docSnap = await getDoc(colorDocRef);
+        if (docSnap.exists()) {
+            const data = docSnap.data();
+            if (data.backgroundColor) {
+                container.style.backgroundColor = data.backgroundColor;
+                colorPicker.value = data.backgroundColor;
+            }
+        }
+
+        colorPicker.addEventListener('input', async (e) => {
+            if (!isReadOnlyMode) {
+                const newColor = e.target.value;
+                container.style.backgroundColor = newColor;
+                await setDoc(colorDocRef, { backgroundColor: newColor });
+            }
+        });
+
+        // Disable picker in read-only mode
+        if (isReadOnlyMode) {
+            colorPicker.disabled = true;
+        }
+    }
+
+    // Gemini API functions (text generation)
+    async function callGeminiApi(prompt) {
+        if (isReadOnlyMode) {
+            console.log("Read-only mode. Skipping API call.");
+            return "No se puede generar en modo de visualización.";
+        }
+
+        const payload = {
+            contents: [{ parts: [{ text: prompt }] }],
+        };
+        const apiKey = "";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+        let retries = 0;
+        const maxRetries = 3;
+        const baseDelay = 1000;
+
+        while (retries < maxRetries) {
+            try {
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                const result = await response.json();
+                const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (text) {
+                    return text.trim();
+                } else {
+                    throw new Error("Invalid API response: no text data found.");
+                }
+            } catch (error) {
+                console.error('Error calling Gemini API:', error);
+                retries++;
+                if (retries < maxRetries) {
+                    const delay = baseDelay * Math.pow(2, retries);
+                    await new Promise(res => setTimeout(res, delay));
+                }
+            }
+        }
+        return "Error al generar. Intenta de nuevo.";
+    }
+
+    async function generateMvpDescription(docId) {
+        const button = document.getElementById(`mvp-button-${docId}`);
+        const nameInput = document.getElementById(`name-input-${docId}`);
+        const mvpTextElement = document.getElementById(`mvp-text-${docId}`);
+        const name = nameInput.value;
+
+        if (isReadOnlyMode) {
+            mvpTextElement.textContent = "No se puede generar en modo de visualización.";
+            return;
+        }
+
+        if (!name) {
+            mvpTextElement.textContent = "Primero escribe un nombre para este jugador.";
+            return;
+        }
+
+        button.disabled = true;
+        button.textContent = 'Generando...';
+        mvpTextElement.textContent = ''; // Limpiar texto previo
+
+        const prompt = `Escribe una breve y épica descripción (máximo 15 palabras) del jugador llamado "${name}" para una tabla de clasificación de videojuegos, explicando por qué es el Mejor Jugador (MVP). No incluyas su nombre en la descripción.`;
+        
+        const generatedDescription = await callGeminiApi(prompt);
+        mvpTextElement.textContent = generatedDescription;
+
+        await savePlayerData(docId, 'mvp', generatedDescription);
+
+        button.disabled = false;
+        button.innerHTML = 'Generar ✨';
+    }
+
+    // Firestore functions for data persistence
+    const leaderboardCollection = collection(db, `simple-leaderboard`);
+
+    async function savePlayerData(docId, field, value) {
+        if (isReadOnlyMode) {
+            console.log("Read-only mode. Skipping data save.");
+            return;
+        }
+
+        const docRef = doc(leaderboardCollection, docId);
+        const updates = {};
+        updates[field] = value;
+        
+        try {
+            await setDoc(docRef, updates, { merge: true });
+        } catch (e) {
+            console.error("Error saving document: ", e);
+        }
+    }
+
+    function setupRealtimeListener() {
+        const q = query(leaderboardCollection);
+        onSnapshot(q, (querySnapshot) => {
+            let existingPlayers = [];
+            querySnapshot.forEach((doc) => {
+                existingPlayers.push({ id: doc.id, ...doc.data() });
+            });
+
+            const players = [];
+            for (let i = 1; i <= 18; i++) {
+                const docId = `player_${i}`;
+                const existing = existingPlayers.find(p => p.id === docId);
+                if (existing) {
+                    players.push(existing);
+                } else {
+                    players.push({ id: docId, name: '', points: '', mvp: '' });
+                }
+            }
+
+            players.sort((a, b) => {
+                const pointsA = parseInt(a.points) || 0;
+                const pointsB = parseInt(b.points) || 0;
+                return pointsB - pointsA;
+            });
+
+            renderTable(players);
+        });
+    }
+
+    function renderTable(data) {
+        const tableBody = document.getElementById('leaderboard-body');
+        tableBody.innerHTML = '';
+        
+        data.forEach((player, index) => {
+            const rank = index + 1;
+            const disabledAttribute = isReadOnlyMode ? 'disabled' : '';
+            const row = `
+                <tr>
+                    <td>${rank}</td>
+                    <td>
+                        <input type="text" id="name-input-${player.id}" class="player-input" placeholder="Nombre" value="${player.name}" data-doc-id="${player.id}" data-field="name" ${disabledAttribute}>
+                    </td>
+                    <td>
+                        <input type="number" id="points-input-${player.id}" class="points-input" placeholder="Puntos" value="${player.points}" data-doc-id="${player.id}" data-field="points" ${disabledAttribute}>
+                    </td>
+                    <td>
+                        <button class="ai-button ${isReadOnlyMode ? 'hidden' : ''}" id="mvp-button-${player.id}" onclick="generateMvpDescription('${player.id}')">Generar ✨</button>
+                        <p id="mvp-text-${player.id}" class="text-xs mt-1">${player.mvp}</p>
+                    </td>
+                </tr>
+            `;
+            tableBody.innerHTML += row;
+        });
+
+        if (!isReadOnlyMode) {
+            document.querySelectorAll('.player-input, .points-input').forEach(input => {
+                input.oninput = (e) => {
+                    const docId = e.target.getAttribute('data-doc-id');
+                    const field = e.target.getAttribute('data-field');
+                    const value = e.target.value;
+                    savePlayerData(docId, field, value);
+                };
+            });
+        }
+    }
+
+    window.generateMvpDescription = generateMvpDescription;
+</script>
+
+</body>
+</html>
